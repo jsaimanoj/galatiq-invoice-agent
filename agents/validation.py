@@ -18,11 +18,20 @@ from __future__ import annotations
 import os
 import re
 import sqlite3
+import tempfile
 from collections import defaultdict
+from pathlib import Path
 
 from models import Invoice, ValidationResult, ItemCheck
 
-DB_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "inventory.db")
+# Mirror the same writable-directory logic used in app.py:
+# on Streamlit Cloud the source dir is read-only, so the DB lives in /tmp instead.
+_project_root = Path(__file__).parent.parent
+DB_PATH = str(
+    _project_root / "inventory.db"
+    if os.access(str(_project_root), os.W_OK)
+    else Path(tempfile.gettempdir()) / "inventory.db"
+)
 
 
 class ValidationAgent:

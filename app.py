@@ -26,8 +26,16 @@ st.set_page_config(
 
 INVOICE_DIR = Path(__file__).parent / "data" / "invoices"
 
-# Auto-create the inventory DB if it doesn't exist (e.g. on Streamlit Cloud first run)
-_db_path = Path(__file__).parent / "inventory.db"
+# Streamlit Cloud mounts source as read-only — fall back to /tmp which is always writable.
+# Locally the app directory is writable, so the DB stays next to the code.
+import tempfile as _tempfile
+_app_dir = Path(__file__).parent
+_db_path = (
+    _app_dir / "inventory.db"
+    if os.access(str(_app_dir), os.W_OK)
+    else Path(_tempfile.gettempdir()) / "inventory.db"
+)
+
 if not _db_path.exists():
     from setup_db import setup
     setup(str(_db_path))
