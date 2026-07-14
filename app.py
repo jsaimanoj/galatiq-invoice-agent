@@ -311,6 +311,9 @@ with tab_single:
         st.subheader("Pipeline Output")
 
         if run_btn and selected_path and api_key:
+            # Streaming state — populated by on_stage("approval") before tokens arrive
+            _ss = {"r1_slot": None, "r2_slot": None, "r1_text": "", "r2_text": ""}
+
             with st.status("Running pipeline...", expanded=True) as status_box:
                 def on_stage(stage):
                     labels = {
@@ -320,8 +323,33 @@ with tab_single:
                         "payment":    "Processing payment...",
                     }
                     st.write(labels.get(stage, stage))
+                    if stage == "approval":
+                        st.caption("Watch the AI deliberate in real time:")
+                        st.markdown("**Round 1** — Initial assessment")
+                        _ss["r1_slot"] = st.empty()
+                        st.markdown("**Round 2** — Devil's advocate")
+                        _ss["r2_slot"] = st.empty()
 
-                result = run_pipeline(selected_path, api_key, on_stage=on_stage)
+                def on_r1_token(tok):
+                    _ss["r1_text"] += tok
+                    _ss["r1_slot"].markdown(_ss["r1_text"] + " ▌")
+
+                def on_r2_token(tok):
+                    _ss["r2_text"] += tok
+                    _ss["r2_slot"].markdown(_ss["r2_text"] + " ▌")
+
+                result = run_pipeline(
+                    selected_path, api_key,
+                    on_stage=on_stage,
+                    on_approval_token={"round1": on_r1_token, "round2": on_r2_token},
+                )
+
+                # Remove typing cursor from final streamed text
+                if _ss["r1_slot"] and _ss["r1_text"]:
+                    _ss["r1_slot"].markdown(_ss["r1_text"])
+                if _ss["r2_slot"] and _ss["r2_text"]:
+                    _ss["r2_slot"].markdown(_ss["r2_text"])
+
                 status_box.update(label="Pipeline complete", state="complete")
 
             render_result(result)

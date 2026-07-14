@@ -20,6 +20,7 @@ Special rules:
 """
 
 from __future__ import annotations
+from typing import Callable, Optional
 import anthropic
 from models import Invoice, ValidationResult, ApprovalResult
 
@@ -112,7 +113,12 @@ class ApprovalAgent:
     def __init__(self, api_key: str):
         self.client = anthropic.Anthropic(api_key=api_key)
 
-    def run(self, invoice: Invoice, validation: ValidationResult) -> ApprovalResult:
+    def run(
+        self,
+        invoice: Invoice,
+        validation: ValidationResult,
+        on_token: Optional[dict] = None,
+    ) -> ApprovalResult:
         summary = _format_invoice_summary(invoice, validation)
         is_high_value = invoice.total >= HIGH_VALUE_THRESHOLD
         has_fraud = bool(invoice.fraud_signals)
@@ -139,15 +145,24 @@ class ApprovalAgent:
             )
 
         messages.append({"role": "user", "content": round1_prompt})
-        r1 = self.client.messages.create(
-            model=MODEL,
-            max_tokens=600,
-            system=SYSTEM_PROMPT,
-            messages=messages,
-        )
-        if not r1.content:
-            raise RuntimeError("Approval agent Round 1 returned empty content from API.")
-        initial_assessment = r1.content[0].text
+        cb_r1 = on_token.get("round1") if on_token else None
+        if cb_r1:
+            with self.client.messages.stream(
+                model=MODEL, max_tokens=600,
+                system=SYSTEM_PROMPT, messages=messages,
+            ) as stream:
+                initial_assessment = ""
+                for text in stream.text_stream:
+                    initial_assessment += text
+                    cb_r1(text)
+        else:
+            r1 = self.client.messages.create(
+                model=MODEL, max_tokens=600,
+                system=SYSTEM_PROMPT, messages=messages,
+            )
+            if not r1.content:
+                raise RuntimeError("Approval agent Round 1 returned empty content from API.")
+            initial_assessment = r1.content[0].text
         messages.append({"role": "assistant", "content": initial_assessment})
 
         # ── Round 2: Devil's advocate critique ────────────────────────────────
@@ -180,15 +195,24 @@ class ApprovalAgent:
         )
 
         messages.append({"role": "user", "content": round2_prompt})
-        r2 = self.client.messages.create(
-            model=MODEL,
-            max_tokens=500,
-            system=SYSTEM_PROMPT,
-            messages=messages,
-        )
-        if not r2.content:
-            raise RuntimeError("Approval agent Round 2 returned empty content from API.")
-        critique = r2.content[0].text
+        cb_r2 = on_token.get("round2") if on_token else None
+        if cb_r2:
+            with self.client.messages.stream(
+                model=MODEL, max_tokens=500,
+                system=SYSTEM_PROMPT, messages=messages,
+            ) as stream:
+                critique = ""
+                for text in stream.text_stream:
+                    critique += text
+                    cb_r2(text)
+        else:
+            r2 = self.client.messages.create(
+                model=MODEL, max_tokens=500,
+                system=SYSTEM_PROMPT, messages=messages,
+            )
+            if not r2.content:
+                raise RuntimeError("Approval agent Round 2 returned empty content from API.")
+            critique = r2.content[0].text
         messages.append({"role": "assistant", "content": critique})
 
         # ── Round 3: Final decision (structured via tool) ─────────────────────

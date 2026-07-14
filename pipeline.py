@@ -24,14 +24,16 @@ def run_pipeline(
     invoice_path: str,
     api_key: str,
     on_stage: Optional[Callable[[str], None]] = None,
+    on_approval_token: Optional[dict] = None,
 ) -> PipelineResult:
     """
     Process a single invoice file end-to-end.
 
     Args:
-        invoice_path: path to the invoice file
-        api_key:      Anthropic API key
-        on_stage:     optional callback called with stage name for live UI updates
+        invoice_path:       path to the invoice file
+        api_key:            Anthropic API key
+        on_stage:           optional callback called with stage name for live UI updates
+        on_approval_token:  optional dict with "round1"/"round2" token callbacks for streaming
     """
     result = PipelineResult(source_file=str(invoice_path))
 
@@ -65,7 +67,7 @@ def run_pipeline(
     try:
         _notify("approval")
         agent = ApprovalAgent(api_key=api_key)
-        result.approval = agent.run(result.invoice, result.validation)
+        result.approval = agent.run(result.invoice, result.validation, on_token=on_approval_token)
         result.stage_reached = "approval"
     except Exception as e:
         result.overall_status = "error"
