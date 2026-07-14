@@ -11,6 +11,10 @@ import streamlit as st
 from pipeline import run_pipeline
 from models import PipelineResult
 
+# API key: Streamlit Cloud secrets take priority, then env var, then sidebar input
+_PRELOADED_KEY = st.secrets.get("ANTHROPIC_API_KEY", "") if hasattr(st, "secrets") else ""
+_PRELOADED_KEY = _PRELOADED_KEY or os.getenv("ANTHROPIC_API_KEY", "")
+
 # ── Page config ────────────────────────────────────────────────────────────────
 
 st.set_page_config(
@@ -22,6 +26,12 @@ st.set_page_config(
 
 INVOICE_DIR = Path(__file__).parent / "data" / "invoices"
 
+# Auto-create the inventory DB if it doesn't exist (e.g. on Streamlit Cloud first run)
+_db_path = Path(__file__).parent / "inventory.db"
+if not _db_path.exists():
+    from setup_db import setup
+    setup(str(_db_path))
+
 # ── Sidebar ────────────────────────────────────────────────────────────────────
 
 with st.sidebar:
@@ -29,12 +39,15 @@ with st.sidebar:
     st.caption("Multi-agent pipeline powered by Claude")
     st.divider()
 
-    api_key = st.text_input(
-        "Anthropic API Key",
-        type="password",
-        value=os.getenv("ANTHROPIC_API_KEY", ""),
-        help="Your Anthropic API key. Never stored.",
-    )
+    if _PRELOADED_KEY:
+        api_key = _PRELOADED_KEY
+        st.success("API key loaded", icon="🔑")
+    else:
+        api_key = st.text_input(
+            "Anthropic API Key",
+            type="password",
+            help="Your Anthropic API key. Never stored.",
+        )
     st.divider()
     st.markdown("""
     **Pipeline stages**
@@ -44,10 +57,10 @@ with st.sidebar:
     4. 💳 **Payment** — mock banking API
     """)
     st.divider()
-    if not Path(Path(__file__).parent / "inventory.db").exists():
-        st.warning("Inventory DB not found. Run `python setup_db.py` first.")
-    else:
+    if _db_path.exists():
         st.success("Inventory DB ready")
+    else:
+        st.warning("Inventory DB not found. Run `python setup_db.py` first.")
 
 
 # ── Helper: status badge ───────────────────────────────────────────────────────
